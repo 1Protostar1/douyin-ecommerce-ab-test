@@ -1,5 +1,9 @@
 # 「猜你喜欢」大图卡片 UI 改版 · A/B 实验设计与分析
 
+[![Tests](https://github.com/1Protostar1/douyin-ecommerce-ab-test/actions/workflows/tests.yml/badge.svg)](https://github.com/1Protostar1/douyin-ecommerce-ab-test/actions/workflows/tests.yml)
+[![Python](https://img.shields.io/badge/Python-3.12-blue)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 > **这是一个基于模拟数据的实验分析项目**（业务场景为短视频电商推荐流，非真实公司数据）。
 > 数据由 `scripts/generate_data.py` 按显式的生成模型产出，可完整复现；
 > 方法链路另外用 Kaggle 公开数据集 Cookie Cats（90,189 行真实数据）做过迁移验证。
@@ -8,12 +12,29 @@
 → SRM 健康检查 → 主指标 / ratio 指标 / 护栏指标显著性 → 分层与交互 → CUPED
 → 漏斗与决策 → 真实数据迁移。
 
-**核心不是「会跑 z 检验」，而是这几件事的判断题：**
-- 哪个指标能当决策指标，哪个只能当汇报口径（随机化单元 vs 分析单元）
-- 曝光级 CTR 为什么不能直接跑 z 检验，正确做法差多少（附压力测试）
-- 护栏「不显著」和「没问题」不是一回事（MDE 必须报）
-- CUPED 在低频点击指标上为什么没用（先算 corr²，再决定要不要做）
-- 健康检查没过时，结论应该怎么处理
+项目主要处理以下几个问题：
+
+- 决策指标和汇报口径怎么区分（随机化单元 vs 分析单元）
+- 曝光级 CTR 为什么不能直接做 z 检验，误差有多大
+- 护栏指标不显著时，能下什么结论（需要同时报 MDE）
+- CUPED 在低频点击指标上是否值得做（先看 corr²）
+- 健康检查不通过时，实验结论怎么处理
+
+## 结果速览
+
+<p align="center">
+  <img src="report/figures/01_main_metric.png" width="48%" alt="主指标">
+  <img src="report/figures/02_segment_lift.png" width="48%" alt="分层提升">
+</p>
+<p align="center">
+  <img src="report/figures/03_funnel.png" width="62%" alt="漏斗">
+  <img src="report/figures/04_novelty.png" width="36%" alt="新奇效应">
+</p>
+
+- 主指标：用户级点击渗透率 32.30% → 36.16%，+3.85pp（+11.9%），p=9.2e-09，95% CI [2.54, 5.17]pp。
+- 护栏：BH 后无显著恶化，但负反馈的检测下限是 31% 的相对恶化，不能据此说对体验没有影响。
+- 分层：Android +5.41pp 显著高于 iOS +1.87pp（交互 p=0.0047）；iOS 的提升不显著，样本量还不够（每组约差 5,100 人）。
+- 决策：点击涨了、交易没跟上（点击→加购 −0.88pp），最终做 50% 灰度并补点击质量指标。
 
 ## 业务背景
 
@@ -44,7 +65,7 @@
 | 周期 | 14 天 |
 | 上线前 AA | ①1000 次空跑假阳性率 4.1% ②实验前协变量 SMD 最大 0.020（<0.1） |
 
-## 数据生成模型（为什么可以放心分析）
+## 数据生成逻辑
 
 所有指标由**同一个潜变量**推导，因此互相可以对账：
 
@@ -93,7 +114,7 @@
 | 负反馈率 | 1.62% | 1.76% | +0.13pp | 0.661 | 0.50pp（相对 **31%**） |
 | 人均停留时长 | 184.5s | 185.8s | +1.35s | 0.037（上升） | 1.82s（相对 1%） |
 
-**结论不是「护栏没问题」，而是「在 9%~31% 的检测下限内没看到恶化」。**
+更准确的说法是：在 9%~31% 的检测下限内，没有看到护栏恶化。
 若要把下单率的检测下限压到 5%，每组需要约 56,074 人（当前 1 万）。
 
 ### 4. 分层与交互
@@ -107,7 +128,7 @@
 
 - 交互项（Poisson rate 模型 + log(曝光) offset + 用户级 cluster SE）：系数 −0.127，**p=0.0047**，
   即 iOS 的相对提升比 Android 低约 11.9%；用户级 0/1 logistic 同方向（p=0.015）但功效更低。
-- iOS「不显著」不是「没效果」：要在 iOS 内单独检出 +1.87pp，每组需 **9,706** 人，现有 4,592 人。
+- iOS 不显著，可能只是样本量不够：要在 iOS 内单独检出 +1.87pp，每组需 9,706 人，现有 4,592 人。
 
 ### 5. CUPED：为什么不建议在这个指标上做
 
@@ -119,7 +140,7 @@
 
 `corr(历史 CTR, 14 天点击数) = 0.089 → 理论方差缩减上限 0.78%`，实测就撞在这个上限上。
 原因是 14 天人均点击 0.43 次，方差被泊松噪声锁定，实验前协变量解释不了多少。
-**工程结论：先算 corr²，低于 5% 就不值得为它增加链路复杂度。**
+结论：先算 corr²，低于 5% 就不值得增加链路复杂度。
 
 ### 6. 新奇效应
 
@@ -138,7 +159,7 @@
 | GMV | 13.44 万 | 14.45 万 | +7.5%（p=0.099） |
 
 点击→加购：22.66% → 21.78%（−0.88pp，p=0.382）；点击→下单：14.83% → 14.89%（p=0.943）。
-**新增点击没有被转化成加购/下单**——这是决策时最关键的一条，也是最容易被「CTR 显著」掩盖的一条。
+新增点击没有转化成加购/下单；只看 CTR 显著性容易漏掉这一点。
 
 ## 业务结论与建议
 
@@ -171,7 +192,9 @@ douyin-ecommerce-ab-test/
 │   ├── generate_data.py              # 数据生成（含 3 条一致性断言）
 │   └── build_notebooks.py            # 构建并执行全部 notebook
 ├── src/ab_test_utils.py              # 样本量 / hash / SRM / z检验 / BH / CUPED / MDE / SMD / ratio指标
-├── report/AB实验分析报告.md
+├── report/
+│   ├── AB实验分析报告.md
+│   └── figures/                      # 结果图表（README 引用）
 └── tests/test_ab_test_utils.py       # 11 项单元测试
 ```
 
@@ -181,26 +204,15 @@ douyin-ecommerce-ab-test/
 pip install -r requirements.txt
 python scripts/generate_data.py        # 重新生成模拟数据（约 1 秒）
 python scripts/build_notebooks.py      # 重新执行全部 notebook
-pytest tests/ -q                       # 或 python tests/test_ab_test_utils.py
+python tests/test_ab_test_utils.py      # 11 项测试；不装 pytest 也能跑
 jupyter notebook notebooks/
 ```
-
-## 面试讲法（STAR）
-
-- **S**：电商推荐流「猜你喜欢」UI 从列表改大图卡片，需要判断是否上线。
-- **T**：设计并分析 14 天实验：定决策指标、算样本量、查健康度、下结论。
-- **A**：
-  - 指标分层：决策指标选用户级点击渗透率（分析单元=随机化单元），曝光级 CTR 只作业务口径，
-    因为同一用户多次曝光不独立；曝光级用 delta method + 用户级 bootstrap 互验。
-  - 用实验前 28 天数据定基线（31.3%），MDE=2pp → 每组 8,584 人；AA 做两件事：空跑验检验、
-    真实分流算 SMD（最大 0.020）。
-  - 护栏不只报 p 值，还报 MDE：负反馈只能检出 31% 的相对恶化，所以措辞必须收窄。
-  - 分层用交互项而不是逐层看显著性；iOS 不显著给出「还需 9,706 人/组」的量化解释。
-  - CUPED 先算 corr²（0.78% 上限），据此判断不支持上线，而不是硬吹方差缩减。
-- **R**：主指标 +3.85pp 显著；但下游交易未同步（点击→加购 −0.88pp），
-  因此结论是「50% 灰度 + 补点击质量指标」，而不是「全量上线」。
 
 ## 参考
 
 - 统计实现：`statsmodels`、`scipy`；分流思想参考 `facebook/planout`
 - 真实数据：Kaggle「Cookie Cats - Mobile Games A/B Testing」
+
+## License
+
+MIT © 2026 赵东浩。见 [LICENSE](LICENSE)。
