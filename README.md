@@ -213,6 +213,3 @@ jupyter notebook notebooks/
 - 统计实现：`statsmodels`、`scipy`；分流思想参考 `facebook/planout`
 - 真实数据：Kaggle「Cookie Cats - Mobile Games A/B Testing」
 
-## License
-
-MIT © 2026 赵东浩。见 [LICENSE](LICENSE)。
